@@ -21,7 +21,7 @@ func LoggingMiddleware(next Handler) Handler {
 				slog.String("method", req.Method),
 				slog.String("url", uri.ForLog(req.URL)),
 				slog.Duration("latency", latency),
-				slog.Any("error", err),
+				slog.Any("error", uri.RedactErr(err)),
 			)
 			return resp, err
 		}

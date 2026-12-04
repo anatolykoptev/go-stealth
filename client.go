@@ -277,7 +277,7 @@ func (bc *BrowserClient) baseHandler(order []string) Handler {
 		if bc.requestURLGuard != nil {
 			u, err := url.Parse(req.URL)
 			if err != nil {
-				return nil, fmt.Errorf("%w: parse %q: %w", ErrSSRFBlocked, req.URL, err)
+				return nil, fmt.Errorf("%w: parse %s: %w", ErrSSRFBlocked, uri.ForLog(req.URL), uri.RedactErr(err))
 			}
 			if err := bc.requestURLGuard(context.Background(), u); err != nil {
 				return nil, err
@@ -391,9 +391,9 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 			proxyURL := bc.proxyPool.Next()
 			if err := bc.SetProxy(proxyURL); err != nil {
 				slog.Warn("proxy: SetProxy failed, skipping to next proxy",
-					slog.String("proxy", MaskProxy(proxyURL)),
+					slog.String("proxy", uri.ForLog(proxyURL)),
 					slog.Int("attempt", attempt+1),
-					slog.Any("error", err))
+					slog.Any("error", uri.RedactErr(err)))
 				if attempt == maxAttempts-1 {
 					return nil, nil, 0, fmt.Errorf("proxy pool exhausted: all %d proxies failed SetProxy: %w", maxAttempts, err)
 				}
@@ -433,7 +433,7 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 				slog.Debug("request error, retrying with new proxy",
 					slog.String("url", uri.ForLog(req.URL)),
 					slog.Int("attempt", attempt+1),
-					slog.Any("error", err))
+					slog.Any("error", uri.RedactErr(err)))
 				continue
 			}
 			if resp != nil {
