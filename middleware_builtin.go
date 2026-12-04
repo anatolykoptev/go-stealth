@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 	"github.com/anatolykoptev/go-stealth/ratelimit"
 )
 
@@ -18,7 +19,7 @@ func LoggingMiddleware(next Handler) Handler {
 		if err != nil {
 			slog.Debug("http request failed",
 				slog.String("method", req.Method),
-				slog.String("url", req.URL),
+				slog.String("url", uri.ForLog(req.URL)),
 				slog.Duration("latency", latency),
 				slog.Any("error", err),
 			)
@@ -27,7 +28,7 @@ func LoggingMiddleware(next Handler) Handler {
 
 		slog.Debug("http request",
 			slog.String("method", req.Method),
-			slog.String("url", req.URL),
+			slog.String("url", uri.ForLog(req.URL)),
 			slog.Int("status", resp.StatusCode),
 			slog.Duration("latency", latency),
 		)

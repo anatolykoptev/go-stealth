@@ -76,7 +76,7 @@ func (si *SiteIntel) Get(rawURL string) (*SiteInfo, error) {
 
 		resp, err := si.client.Analyze(context.Background(), rawURL)
 		if err != nil {
-			slog.Debug("site_intel: analyze failed", slog.String("url", rawURL), slog.Any("error", err))
+			slog.Debug("site_intel: analyze failed", slog.String("url", uri.ForLog(rawURL)), slog.Any("error", err))
 			return &SiteInfo{}, err
 		}
 

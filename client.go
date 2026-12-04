@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/anatolykoptev/go-kit/pacing"
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 )
 
 // DefaultHeaderOrder is the Chrome request-header order, taken from the
@@ -430,7 +431,7 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 			// Retry on proxy errors (502, connection refused, etc.) with a new proxy.
 			if attempt < maxAttempts-1 && bc.proxyPool != nil {
 				slog.Debug("request error, retrying with new proxy",
-					slog.String("url", req.URL),
+					slog.String("url", uri.ForLog(req.URL)),
 					slog.Int("attempt", attempt+1),
 					slog.Any("error", err))
 				continue
@@ -460,7 +461,7 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 
 		if attempt < maxAttempts-1 && isBlockStatus(resp.StatusCode) {
 			slog.Debug("block status, retrying with new proxy",
-				slog.String("url", req.URL),
+				slog.String("url", uri.ForLog(req.URL)),
 				slog.Int("status", resp.StatusCode),
 				slog.Int("attempt", attempt+1))
 			// 100–300ms jitter between block-status retries via canonical pacing.
