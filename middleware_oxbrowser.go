@@ -3,6 +3,7 @@ package stealth
 import (
 	"context"
 	"errors"
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 	"log/slog"
 )
 
@@ -28,7 +29,7 @@ func SmartFetchMiddleware(oxClient *OxBrowserClient) Middleware {
 			}
 
 			slog.Debug("smartfetch: CF detected, delegating to ox-browser",
-				slog.String("url", req.URL),
+				slog.String("url", uri.ForLog(req.URL)),
 				slog.String("type", string(cfErr.Type)),
 			)
 
@@ -38,7 +39,7 @@ func SmartFetchMiddleware(oxClient *OxBrowserClient) Middleware {
 			}
 			if oxErr != nil {
 				slog.Warn("smartfetch: ox-browser failed, returning original",
-					slog.Any("error", oxErr))
+					slog.Any("error", uri.RedactErr(oxErr)))
 				return resp, cfErr
 			}
 

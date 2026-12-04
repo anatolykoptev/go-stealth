@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 )
 
 // RetryConfig controls retry behavior.
@@ -77,7 +79,7 @@ func retryDo[T any](ctx context.Context, rc RetryConfig, resetFn func(), fn func
 					wait = 0
 				}
 			}
-			slog.Debug("retrying", slog.Int("attempt", attempt+1), slog.Duration("wait", wait), slog.Any("error", err))
+			slog.Debug("retrying", slog.Int("attempt", attempt+1), slog.Duration("wait", wait), slog.Any("error", uri.RedactErr(err)))
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():

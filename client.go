@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/anatolykoptev/go-kit/pacing"
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 )
 
 // DefaultHeaderOrder is the Chrome request-header order, taken from the
@@ -276,7 +277,7 @@ func (bc *BrowserClient) baseHandler(order []string) Handler {
 		if bc.requestURLGuard != nil {
 			u, err := url.Parse(req.URL)
 			if err != nil {
-				return nil, fmt.Errorf("%w: parse %q: %w", ErrSSRFBlocked, req.URL, err)
+				return nil, fmt.Errorf("%w: parse %s: %w", ErrSSRFBlocked, uri.ForLog(req.URL), uri.RedactErr(err))
 			}
 			if err := bc.requestURLGuard(context.Background(), u); err != nil {
 				return nil, err
@@ -390,9 +391,9 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 			proxyURL := bc.proxyPool.Next()
 			if err := bc.SetProxy(proxyURL); err != nil {
 				slog.Warn("proxy: SetProxy failed, skipping to next proxy",
-					slog.String("proxy", MaskProxy(proxyURL)),
+					slog.String("proxy", uri.ForLog(proxyURL)),
 					slog.Int("attempt", attempt+1),
-					slog.Any("error", err))
+					slog.Any("error", uri.RedactErr(err)))
 				if attempt == maxAttempts-1 {
 					return nil, nil, 0, fmt.Errorf("proxy pool exhausted: all %d proxies failed SetProxy: %w", maxAttempts, err)
 				}
@@ -430,9 +431,9 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 			// Retry on proxy errors (502, connection refused, etc.) with a new proxy.
 			if attempt < maxAttempts-1 && bc.proxyPool != nil {
 				slog.Debug("request error, retrying with new proxy",
-					slog.String("url", req.URL),
+					slog.String("url", uri.ForLog(req.URL)),
 					slog.Int("attempt", attempt+1),
-					slog.Any("error", err))
+					slog.Any("error", uri.RedactErr(err)))
 				continue
 			}
 			if resp != nil {
@@ -460,7 +461,7 @@ func (bc *BrowserClient) doWithRetry(req *Request, handler Handler) ([]byte, map
 
 		if attempt < maxAttempts-1 && isBlockStatus(resp.StatusCode) {
 			slog.Debug("block status, retrying with new proxy",
-				slog.String("url", req.URL),
+				slog.String("url", uri.ForLog(req.URL)),
 				slog.Int("status", resp.StatusCode),
 				slog.Int("attempt", attempt+1))
 			// 100–300ms jitter between block-status retries via canonical pacing.

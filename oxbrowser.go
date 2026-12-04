@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anatolykoptev/go-kit/svcauth"
+	"github.com/anatolykoptev/go-stealth/internal/uri"
 )
 
 // OxBrowserClient calls the ox-browser REST API.
@@ -62,7 +63,7 @@ func oxAuthTransport(base http.RoundTripper, baseURL string) http.RoundTripper {
 	t, err := svcauth.FromEnv(base, baseURL)
 	if err != nil {
 		slog.Warn("oxbrowser: cannot scope internal-secret transport, sending unauthenticated",
-			slog.String("base_url", baseURL), slog.Any("error", err))
+			slog.String("base_url", uri.ForLog(baseURL)), slog.Any("error", uri.RedactErr(err)))
 		return base
 	}
 	return t
