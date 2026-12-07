@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/fhttp/http2"
@@ -18,22 +19,43 @@ import (
 // tlsHTTPClientFactory has the signature of tls_client.NewHttpClient.
 type tlsHTTPClientFactory func(logger tls_client.Logger, options ...tls_client.HttpClientOption) (tls_client.HttpClient, error)
 
+// tlsClientRef is the indirection atomic.Pointer needs for the interface-held
+// tls client. A client is immutable after construction; a proxy change swaps
+// the reference rather than mutating the client under in-flight requests.
+type tlsClientRef struct {
+	client tls_client.HttpClient
+}
+
 // tlsClientDoer wraps bogdanfinn/tls-client as an HTTPDoer.
 type tlsClientDoer struct {
-	client tls_client.HttpClient
+	client atomic.Pointer[tlsClientRef]
 
 	// proxyMu guards proxy and serialises SetProxy. proxy is the last value
-	// applied to client ("" = direct), so an unchanged SetProxy can be skipped.
+	// whose client was published ("" = direct), so an unchanged SetProxy can be
+	// skipped.
 	proxyMu sync.Mutex
 	proxy   string
+
+	// cfg, jar and newClient are the immutable inputs needed to build a
+	// replacement client on a proxy change. jar is always the same object, so
+	// cookies survive the swap.
+	cfg       BackendConfig
+	jar       fhttp.CookieJar
+	newClient tlsHTTPClientFactory
 
 	// maxBody bounds the decoded response body (0 = unbounded); see
 	// BackendConfig.MaxBodyBytes.
 	maxBody int64
 }
 
-// newTLSClientBackend creates an HTTPDoer backed by bogdanfinn/tls-client.
-func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
+func (t *tlsClientDoer) currentClient() tls_client.HttpClient {
+	return t.client.Load().client
+}
+
+// tlsClientOptions builds the client options shared by the initial client and
+// every replacement built for a proxy change. jar is constructed once by
+// newTLSClientBackend and passed unchanged to every client.
+func tlsClientOptions(cfg BackendConfig, proxyURL string, jar fhttp.CookieJar) ([]tls_client.HttpClientOption, error) {
 	profile, err := mapTLSProfile(cfg.Profile)
 	if err != nil {
 		return nil, err
@@ -53,13 +75,7 @@ func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
 	opts := []tls_client.HttpClientOption{
 		tls_client.WithTimeoutSeconds(cfg.TimeoutSeconds),
 		tls_client.WithClientProfile(profile),
-	}
-	if cfg.CookieJar != nil {
-		// Caller-owned jar (shared across clients, RFC 6265 ordering and
-		// scoping decided by the jar). Otherwise tls-client's own jar.
-		opts = append(opts, tls_client.WithCookieJar(adaptCookieJar(cfg.CookieJar)))
-	} else {
-		opts = append(opts, tls_client.WithCookieJar(tls_client.NewCookieJar()))
+		tls_client.WithCookieJar(jar),
 	}
 	if cfg.InsecureSkipVerify {
 		opts = append(opts, tls_client.WithInsecureSkipVerify())
@@ -80,8 +96,8 @@ func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
 		// keeps bogdanfinn/fhttp out of go-stealth's public option signatures.
 		opts = append(opts, tls_client.WithCustomRedirectFunc(adaptRedirect(cfg.RedirectGuard)))
 	}
-	if cfg.ProxyURL != "" {
-		opts = append(opts, tls_client.WithProxyUrl(cfg.ProxyURL))
+	if proxyURL != "" {
+		opts = append(opts, tls_client.WithProxyUrl(proxyURL))
 	}
 
 	// Chrome 133's pinned tls-client profile advertises h3 in ALPN and ALPS
@@ -98,6 +114,24 @@ func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
 	if cfg.Profile == ProfileChrome133 && !cfg.HTTP3 {
 		opts = append(opts, tls_client.WithDisableHttp3())
 	}
+	return opts, nil
+}
+
+// newTLSClientBackend creates an HTTPDoer backed by bogdanfinn/tls-client.
+func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
+	// Caller-owned jar (shared across clients, RFC 6265 ordering and scoping
+	// decided by the jar). Otherwise tls-client's own jar. Either way it is
+	// built once here so proxy rotation can share it across client swaps.
+	var jar fhttp.CookieJar
+	if cfg.CookieJar != nil {
+		jar = adaptCookieJar(cfg.CookieJar)
+	} else {
+		jar = tls_client.NewCookieJar()
+	}
+	opts, err := tlsClientOptions(cfg, cfg.ProxyURL, jar)
+	if err != nil {
+		return nil, err
+	}
 
 	newClient := cfg.newHTTPClient
 	if newClient == nil {
@@ -107,7 +141,15 @@ func newTLSClientBackend(cfg BackendConfig) (HTTPDoer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tls-client init: %w", err)
 	}
-	return &tlsClientDoer{client: client, proxy: cfg.ProxyURL, maxBody: cfg.MaxBodyBytes}, nil
+	d := &tlsClientDoer{
+		proxy:     cfg.ProxyURL,
+		cfg:       cfg,
+		jar:       jar,
+		newClient: newClient,
+		maxBody:   cfg.MaxBodyBytes,
+	}
+	d.client.Store(&tlsClientRef{client: client})
+	return d, nil
 }
 
 // adaptRedirect bridges the stdlib-typed RedirectGuard into the fhttp-typed
@@ -162,7 +204,8 @@ func (t *tlsClientDoer) Do(req *Request) (*Response, error) {
 		httpReq.Header[fhttp.HeaderOrderKey] = req.HeaderOrder
 	}
 
-	resp, err := t.client.Do(httpReq)
+	client := t.currentClient()
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("tls request: %w", err)
 	}
@@ -201,37 +244,42 @@ func (t *tlsClientDoer) Do(req *Request) (*Response, error) {
 // connections that nothing closes, and Close must not run concurrently with
 // Do. It always returns nil (tls-client's Close has no error result).
 func (t *tlsClientDoer) Close() error {
-	t.client.Close()
+	t.currentClient().Close()
 	return nil
 }
 
 // CloseIdleConnections closes the tls-client's idle connections only; unlike
 // Close it leaves requests in flight alone and is safe beside Do.
 func (t *tlsClientDoer) CloseIdleConnections() {
-	t.client.CloseIdleConnections()
+	t.currentClient().CloseIdleConnections()
 }
 
-// SetProxy switches the proxy. It is a no-op when proxyURL equals the value
-// already applied, so a client whose proxy does not change keeps its
-// connections (tls-client rebuilds the whole transport on every SetProxy, even
-// for an unchanged value). On a change the old transport's idle connections
-// are released first, because tls-client drops the previous transport
-// unclosed. Requests in flight are left alone (Close would drop the cached
-// transport under them and fail concurrent HTTP/1 dials with
-// errProtocolChanged), and the old transport's HTTP/3 sockets are not
-// released. A failed SetProxy keeps tls-client on its previous proxy; the old
-// idle connections are already closed and the next request redials.
+// SetProxy switches the proxy by building and publishing a whole replacement
+// client. It is a no-op when proxyURL equals the value already applied, so a
+// client whose proxy does not change keeps its connections. In-flight requests
+// finish on the client they started with; new requests use the replacement.
+// The old client's idle connections are released after the swap (Close would
+// drop its cached transport under those requests and fail concurrent HTTP/1
+// dials with errProtocolChanged); its HTTP/3 sockets are not released. A
+// failed build keeps the previous client and proxy.
 func (t *tlsClientDoer) SetProxy(proxyURL string) error {
 	t.proxyMu.Lock()
 	defer t.proxyMu.Unlock()
 	if proxyURL == t.proxy {
 		return nil
 	}
-	t.client.CloseIdleConnections()
-	if err := t.client.SetProxy(proxyURL); err != nil {
+	opts, err := tlsClientOptions(t.cfg, proxyURL, t.jar)
+	if err != nil {
 		return err
 	}
+	next, err := t.newClient(nil, opts...)
+	if err != nil {
+		return fmt.Errorf("tls-client init: %w", err)
+	}
+	previous := t.client.Load()
+	t.client.Store(&tlsClientRef{client: next})
 	t.proxy = proxyURL
+	previous.client.CloseIdleConnections()
 	return nil
 }
 
@@ -240,7 +288,7 @@ func (t *tlsClientDoer) GetCookieValue(rawURL, name string) string {
 	if err != nil {
 		return ""
 	}
-	for _, c := range t.client.GetCookies(u) {
+	for _, c := range t.currentClient().GetCookies(u) {
 		if c.Name == name {
 			return c.Value
 		}

@@ -72,7 +72,9 @@ func TestBrowserClient_Close_LeavesCallerBackendAlone(t *testing.T) {
 func TestBrowserClient_Close_LeavesCallerTLSDoerAlone(t *testing.T) {
 	rec := &closeRecorder{}
 	bc, err := NewClient(WithBackend(func(BackendConfig) (HTTPDoer, error) {
-		return &tlsClientDoer{client: rec}, nil
+		d := &tlsClientDoer{}
+		d.client.Store(&tlsClientRef{client: rec})
+		return d, nil
 	}))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

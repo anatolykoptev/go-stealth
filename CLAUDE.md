@@ -23,8 +23,8 @@ change here moves their wire behaviour. Every document is indexed in [docs/INDEX
 
 CI (`.github/workflows/preflight.yml`, job `preflight`, `ubuntu-24.04-arm`, Go `stable`) runs
 `make preflight`: `gofmt -s -l` must print nothing, `go vet ./...`, `go build ./...`,
-`go test -race -count=1 ./...`, then three `TestLive_*` tests again without `-race` and fails if
-any of them did not run. Always set `GOWORK=off` (the Makefile does). `make lint` runs
+`go test -race -count=1 ./...`, then `TestLive_CloseIdleConnections_ConcurrentWithDo` again
+without `-race` and fails if it did not run. Always set `GOWORK=off` (the Makefile does). `make lint` runs
 golangci-lint and is not in CI. `make fingerprint` and `make fingerprint-wire` use the network,
 are not in preflight and must not be added to it. A docs-only PR (Markdown, `docs/`, licence,
 issue and PR templates) skips the `preflight` job through the `docs-scope` job in the same

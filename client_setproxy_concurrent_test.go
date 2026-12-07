@@ -1,12 +1,4 @@
-//go:build !race
-
 package stealth
-
-// Excluded under -race: tls-client's httpClient.SetProxy writes c.Transport
-// while Do reads it, an unsynchronised access that exists upstream (and on
-// origin/main), so any test that rotates the proxy during live traffic trips
-// the race detector regardless of go-stealth's code. The race is not
-// suppressed here; the test simply runs in the non-race pass only.
 
 import (
 	"fmt"
