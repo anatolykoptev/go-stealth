@@ -49,6 +49,12 @@ func MaskProxy(proxyURL string) string {
 // hostname containing ':' must be a bracketed IPv6 literal. No separate port
 // check is needed: u.Port() is "" unless the authority ends in ":<digits>",
 // so a non-numeric tail stays in Hostname() and hits the ':' rule.
+//
+// A bracketed IPv6 host with a zone id ("[fe80::1%25eth0]") never reaches
+// this point: url.Parse unescapes "%25" to '%' in u.Host, so the
+// hostAfterLastAt guard in MaskProxy fails and the input returns
+// invalidProxy. That is by design: fail-closed, and all that is lost is log
+// detail.
 func maskHostPort(u *url.URL) (string, bool) {
 	host, port := u.Hostname(), u.Port()
 	if host == "" {
