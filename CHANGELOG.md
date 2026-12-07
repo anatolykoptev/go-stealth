@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.3](https://github.com/anatolykoptev/go-stealth/compare/v1.32.2...v1.32.3) (2026-12-07)
+
+
+### Fixed
+
+* **client:** guard the lazily built handler chain with a mutex ([#114](https://github.com/anatolykoptev/go-stealth/issues/114)) ([b0ea1b4](https://github.com/anatolykoptev/go-stealth/commit/b0ea1b4af3169380b0d9cc6aaef63bb7b54259e4))
+
 ## [1.32.2](https://github.com/anatolykoptev/go-stealth/compare/v1.32.1...v1.32.2) (2026-12-07)
 
 
