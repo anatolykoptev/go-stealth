@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.2](https://github.com/anatolykoptev/go-stealth/compare/v1.32.1...v1.32.2) (2026-12-07)
+
+
+### Fixed
+
+* **proxy:** MaskProxy never echoes credentials on parse errors or opaque and fragment forms ([#110](https://github.com/anatolykoptev/go-stealth/issues/110)) ([f839fb3](https://github.com/anatolykoptev/go-stealth/commit/f839fb3ac0e4aaa44b35c6eeca4e2882b3a30537))
+
 ## [1.32.1](https://github.com/anatolykoptev/go-stealth/compare/v1.32.0...v1.32.1) (2026-12-04)
 
 
