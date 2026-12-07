@@ -49,7 +49,11 @@ func (s *stdDoer) currentClient() *http.Client {
 // is not safe to reconfigure concurrently, so every proxy value gets its own
 // client and transport.
 func newStdHTTPClient(cfg BackendConfig, proxyURL string, jar http.CookieJar) (*http.Client, error) {
-	transport := &http.Transport{}
+	// IdleConnTimeout bounds connections that return to a superseded client's
+	// pool after SetProxy swapped it out (in-flight requests finish on the
+	// client they started with); nothing else closes them. 90s is
+	// http.DefaultTransport's value.
+	transport := &http.Transport{IdleConnTimeout: 90 * time.Second} //nolint:mnd // net/http default
 	if cfg.InsecureSkipVerify {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
@@ -149,7 +153,7 @@ func (s *stdDoer) Do(req *Request) (*Response, error) {
 // has no idle timeout, so without this a discarded client keeps them open
 // indefinitely. A connection serving a request is left to finish; a Do after
 // Close opens new connections that nothing closes; Close must not run
-// concurrently with Do.
+// concurrently with Do or SetProxy (a client published after Close is never closed).
 func (s *stdDoer) Close() error {
 	s.currentClient().CloseIdleConnections()
 	return nil

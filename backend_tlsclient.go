@@ -242,7 +242,7 @@ func (t *tlsClientDoer) Do(req *Request) (*Response, error) {
 // connection used by an in-flight request can stay open until its idle
 // timeout (about 90 s). The client remains usable: a Do after Close opens new
 // connections that nothing closes, and Close must not run concurrently with
-// Do. It always returns nil (tls-client's Close has no error result).
+// Do or SetProxy (a client published after Close is never closed). It always returns nil (tls-client's Close has no error result).
 func (t *tlsClientDoer) Close() error {
 	t.currentClient().Close()
 	return nil
