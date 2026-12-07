@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -140,5 +142,80 @@ func TestBrowserClient_DoWithHeaderOrderCtx_Cancelled(t *testing.T) {
 	_, _, _, err = client.DoWithHeaderOrderCtx(ctx, "GET", "http://127.0.0.1:1", nil, nil, DefaultHeaderOrder)
 	if err != context.Canceled {
 		t.Fatalf("expected context.Canceled, got: %v", err)
+	}
+}
+
+func TestBrowserClient_BuildHandlerConcurrentBuildsOnce(t *testing.T) {
+	client, err := NewClient(WithoutSSRFGuard())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var builds atomic.Int32
+	client.Use(func(next Handler) Handler {
+		builds.Add(1)
+		time.Sleep(5 * time.Millisecond)
+		return func(req *Request) (*Response, error) {
+			return next(req)
+		}
+	})
+
+	const workers = 32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if client.buildHandler() == nil {
+				t.Error("buildHandler returned nil")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	// Mutation: remove the handlerMu lock in buildHandler (or build without
+	// checking the cached value under the lock); this test must then count >1.
+	if got := builds.Load(); got != 1 {
+		t.Fatalf("expected exactly one middleware chain build, got %d", got)
+	}
+}
+
+func TestBrowserClient_UseConcurrentWithBuildHandler(t *testing.T) {
+	client, err := NewClient(WithoutSSRFGuard())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noop := func(next Handler) Handler {
+		return func(req *Request) (*Response, error) {
+			return next(req)
+		}
+	}
+
+	const workers, iterations = 16, 25
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for range iterations {
+				if w%2 == 0 {
+					client.Use(noop)
+				} else {
+					_ = client.buildHandler()
+				}
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if client.buildHandler() == nil {
+		t.Fatal("expected a non-nil final handler")
 	}
 }

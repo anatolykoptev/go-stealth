@@ -78,6 +78,7 @@ type BrowserClient struct {
 	headerOrder  []string
 	proxyPool    ProxyPoolProvider // nil = no auto-rotation
 	poolCloser   io.Closer         // non-nil only for pools the client owns (option-created)
+	handlerMu    sync.Mutex        // guards middlewares and handler
 	middlewares  []Middleware
 	handler      Handler // lazy-built from middlewares + base handler
 	debug        bool
@@ -214,8 +215,10 @@ func NewClient(opts ...ClientOption) (*BrowserClient, error) {
 // Use appends middlewares to the client's middleware chain.
 // Middlewares execute in the order they are added (first added = outermost).
 func (bc *BrowserClient) Use(mw ...Middleware) {
+	bc.handlerMu.Lock()
 	bc.middlewares = append(bc.middlewares, mw...)
 	bc.handler = nil // rebuild on next Do()
+	bc.handlerMu.Unlock()
 }
 
 // resolveIdentity builds the BrowserIdentity a client reports. If WithIdentity
@@ -256,6 +259,8 @@ func (bc *BrowserClient) Identity() BrowserIdentity {
 
 // buildHandler constructs the handler chain from middlewares + base handler.
 func (bc *BrowserClient) buildHandler() Handler {
+	bc.handlerMu.Lock()
+	defer bc.handlerMu.Unlock()
 	if bc.handler != nil {
 		return bc.handler
 	}
@@ -353,10 +358,14 @@ func (bc *BrowserClient) Close() error {
 func (bc *BrowserClient) DoWithHeaderOrder(method, urlStr string, headers map[string]string, body io.Reader, order []string) ([]byte, map[string]string, int, error) {
 	req := &Request{Method: method, URL: urlStr, Headers: headers, Body: body}
 
+	bc.handlerMu.Lock()
+	middlewares := append([]Middleware(nil), bc.middlewares...)
+	bc.handlerMu.Unlock()
+
 	base := bc.baseHandler(order)
 	var handler Handler
-	if len(bc.middlewares) > 0 {
-		handler = Chain(bc.middlewares...)(base)
+	if len(middlewares) > 0 {
+		handler = Chain(middlewares...)(base)
 	} else {
 		handler = base
 	}

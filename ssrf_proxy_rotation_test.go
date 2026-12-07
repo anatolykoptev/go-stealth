@@ -41,12 +41,6 @@ func TestLive_SSRFProxy_ConcurrentRotationNeverRefusesProxy(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = bc.Close() })
 
-			// buildHandler caches its chain without a lock (a separate defect
-			// in the first concurrent Do); build it before the goroutines race.
-			if _, _, _, err := bc.Do(http.MethodGet, "https://198.51.100.7/ok", nil, nil); err != nil {
-				t.Fatalf("warm-up request: %v", err)
-			}
-
 			const workers, iters = 8, 20
 			var blocked, other atomic.Int32
 			var firstErr atomic.Value
