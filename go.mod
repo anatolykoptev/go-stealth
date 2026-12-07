@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/anatolykoptev/go-kit v0.97.19
 	github.com/bogdanfinn/fhttp v0.7.3
-	github.com/bogdanfinn/tls-client v1.18.0
+	github.com/bogdanfinn/tls-client v1.18.1
 	github.com/bogdanfinn/utls v1.8.2-barnius
 	github.com/klauspost/compress v1.20.3
 	golang.org/x/sync v0.24.0
