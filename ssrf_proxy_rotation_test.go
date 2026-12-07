@@ -1,5 +1,3 @@
-//go:build !race
-
 package stealth
 
 import (
@@ -9,11 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 )
-
-// Excluded under -race for the reason client_setproxy_concurrent_test.go
-// gives: tls-client's SetProxy writes state that concurrent Do reads, which the
-// race detector flags regardless of go-stealth's code. The make preflight
-// non-race pass runs it and requires its PASS line.
 
 // Concurrent rotation between two private proxies must never refuse the
 // operator's own proxy: a request that picked P1 may dial after another

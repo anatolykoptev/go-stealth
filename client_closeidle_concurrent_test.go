@@ -1,10 +1,4 @@
-//go:build !race
-
 package stealth
-
-// Excluded under -race for the same reason as the proxy rotation test: the
-// tls-client transport has an upstream unsynchronised access (see
-// client_setproxy_concurrent_test.go). It runs in the non-race preflight pass.
 
 import (
 	"net/http"

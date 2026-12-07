@@ -8,28 +8,52 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// stdClientRef is the indirection atomic.Pointer needs for the stdlib client.
+// A client is immutable after construction; a proxy change swaps the reference
+// rather than mutating its transport under in-flight requests.
+type stdClientRef struct {
+	client *http.Client
+}
 
 // stdDoer wraps net/http as an HTTPDoer. No TLS fingerprinting —
 // useful for testing and CGO-free environments.
 type stdDoer struct {
-	client *http.Client
+	client atomic.Pointer[stdClientRef]
 	jar    http.CookieJar
+
+	// proxyMu guards proxy and serialises SetProxy. proxy is the last value
+	// whose client was published ("" = direct), so an unchanged SetProxy can be
+	// skipped.
+	proxyMu sync.Mutex
+	proxy   string
+
+	// cfg is the immutable input needed to build a replacement client on a
+	// proxy change.
+	cfg BackendConfig
 
 	// maxBody bounds the decoded response body (0 = unbounded); see
 	// BackendConfig.MaxBodyBytes.
 	maxBody int64
 }
 
-// newStdBackend creates an HTTPDoer backed by standard net/http.
-func newStdBackend(cfg BackendConfig) (HTTPDoer, error) {
-	jar := cfg.CookieJar
-	if jar == nil {
-		jar, _ = cookiejar.New(nil)
-	}
+func (s *stdDoer) currentClient() *http.Client {
+	return s.client.Load().client
+}
 
-	transport := &http.Transport{}
+// newStdHTTPClient builds a client with cfg and proxyURL. The stdlib transport
+// is not safe to reconfigure concurrently, so every proxy value gets its own
+// client and transport.
+func newStdHTTPClient(cfg BackendConfig, proxyURL string, jar http.CookieJar) (*http.Client, error) {
+	// IdleConnTimeout bounds connections that return to a superseded client's
+	// pool after SetProxy swapped it out (in-flight requests finish on the
+	// client they started with); nothing else closes them. 90s is
+	// http.DefaultTransport's value.
+	transport := &http.Transport{IdleConnTimeout: 90 * time.Second} //nolint:mnd // net/http default
 	if cfg.InsecureSkipVerify {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
@@ -41,12 +65,12 @@ func newStdBackend(cfg BackendConfig) (HTTPDoer, error) {
 			KeepAlive: 30 * time.Second, //nolint:mnd // net/http default keepalive
 		}).DialContext
 	}
-	if cfg.ProxyURL != "" {
-		proxyURL, err := url.Parse(cfg.ProxyURL)
+	if proxyURL != "" {
+		u, err := url.Parse(proxyURL)
 		if err != nil {
 			return nil, fmt.Errorf("invalid proxy URL: %w", err)
 		}
-		transport.Proxy = http.ProxyURL(proxyURL)
+		transport.Proxy = http.ProxyURL(u)
 	}
 
 	client := &http.Client{
@@ -64,8 +88,22 @@ func newStdBackend(cfg BackendConfig) (HTTPDoer, error) {
 		// overriding CheckRedirect drops from net/http.
 		client.CheckRedirect = cfg.RedirectGuard
 	}
+	return client, nil
+}
 
-	return &stdDoer{client: client, jar: jar, maxBody: cfg.MaxBodyBytes}, nil
+// newStdBackend creates an HTTPDoer backed by standard net/http.
+func newStdBackend(cfg BackendConfig) (HTTPDoer, error) {
+	jar := cfg.CookieJar
+	if jar == nil {
+		jar, _ = cookiejar.New(nil)
+	}
+	client, err := newStdHTTPClient(cfg, cfg.ProxyURL, jar)
+	if err != nil {
+		return nil, err
+	}
+	d := &stdDoer{jar: jar, proxy: cfg.ProxyURL, cfg: cfg, maxBody: cfg.MaxBodyBytes}
+	d.client.Store(&stdClientRef{client: client})
+	return d, nil
 }
 
 func (s *stdDoer) Do(req *Request) (*Response, error) {
@@ -79,7 +117,8 @@ func (s *stdDoer) Do(req *Request) (*Response, error) {
 	}
 	// HeaderOrder is ignored — net/http doesn't support header ordering.
 
-	resp, err := s.client.Do(httpReq)
+	client := s.currentClient()
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
@@ -114,23 +153,35 @@ func (s *stdDoer) Do(req *Request) (*Response, error) {
 // has no idle timeout, so without this a discarded client keeps them open
 // indefinitely. A connection serving a request is left to finish; a Do after
 // Close opens new connections that nothing closes; Close must not run
-// concurrently with Do.
+// concurrently with Do or SetProxy (a client published after Close is never closed).
 func (s *stdDoer) Close() error {
-	s.client.CloseIdleConnections()
+	s.currentClient().CloseIdleConnections()
 	return nil
 }
 
 // CloseIdleConnections closes the transport's idle connections only.
 func (s *stdDoer) CloseIdleConnections() {
-	s.client.CloseIdleConnections()
+	s.currentClient().CloseIdleConnections()
 }
 
+// SetProxy switches the proxy by building and publishing a whole replacement
+// client, the same mechanism the tls-client backend uses. In-flight requests
+// finish on the client they started with; new requests use the replacement.
+// A failed build keeps the previous client and proxy.
 func (s *stdDoer) SetProxy(proxyURL string) error {
-	u, err := url.Parse(proxyURL)
-	if err != nil {
-		return fmt.Errorf("invalid proxy URL: %w", err)
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	if proxyURL == s.proxy {
+		return nil
 	}
-	s.client.Transport.(*http.Transport).Proxy = http.ProxyURL(u)
+	next, err := newStdHTTPClient(s.cfg, proxyURL, s.jar)
+	if err != nil {
+		return err
+	}
+	previous := s.client.Load()
+	s.client.Store(&stdClientRef{client: next})
+	s.proxy = proxyURL
+	previous.client.CloseIdleConnections()
 	return nil
 }
 
