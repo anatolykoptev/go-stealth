@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.4](https://github.com/anatolykoptev/go-stealth/compare/v1.32.3...v1.32.4) (2026-12-07)
+
+
+### Dependencies
+
+* bump bogdanfinn/tls-client to v1.18.1 ([#117](https://github.com/anatolykoptev/go-stealth/issues/117)) ([60058fd](https://github.com/anatolykoptev/go-stealth/commit/60058fdeb6f53337859d5a705b8693af6090ab33))
+
 ## [1.32.3](https://github.com/anatolykoptev/go-stealth/compare/v1.32.2...v1.32.3) (2026-12-07)
 
 
