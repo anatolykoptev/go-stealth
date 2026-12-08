@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.6](https://github.com/anatolykoptev/go-stealth/compare/v1.32.5...v1.32.6) (2026-12-08)
+
+
+### Fixed
+
+* **fingerprint-capture:** unwrap the --dump-dom &lt;pre&gt; before parsing ([#124](https://github.com/anatolykoptev/go-stealth/issues/124)) ([b22b396](https://github.com/anatolykoptev/go-stealth/commit/b22b396912bd9e96c99f83cad683b6a59e209737))
+
 ## [1.32.5](https://github.com/anatolykoptev/go-stealth/compare/v1.32.4...v1.32.5) (2026-12-08)
 
 
