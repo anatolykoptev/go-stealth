@@ -219,3 +219,46 @@ func TestBrowserClient_UseConcurrentWithBuildHandler(t *testing.T) {
 		t.Fatal("expected a non-nil final handler")
 	}
 }
+
+// Mutation: reading bc.middlewares in DoWithHeaderOrder without handlerMu makes this fail under -race.
+func TestBrowserClient_UseConcurrentWithDoWithHeaderOrder(t *testing.T) {
+	backend := &statusSequenceBackend{statuses: []int{http.StatusOK}}
+	client, err := NewClient(WithoutSSRFGuard(), WithBackend(newTestBackendFactory(backend)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noop := func(next Handler) Handler {
+		return func(req *Request) (*Response, error) {
+			return next(req)
+		}
+	}
+
+	const workers, iterations = 16, 25
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for range iterations {
+				if w%2 == 0 {
+					client.Use(noop)
+				} else {
+					_, _, code, err := client.DoWithHeaderOrder("GET", "http://example.invalid/", nil, nil, DefaultHeaderOrder)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					if code != http.StatusOK {
+						t.Errorf("want 200 from stub backend, got %d", code)
+						return
+					}
+				}
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+}
