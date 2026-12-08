@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.32.5](https://github.com/anatolykoptev/go-stealth/compare/v1.32.4...v1.32.5) (2026-12-08)
+
+
+### Fixed
+
+* **tls:** drive rotation by request count in the SetProxy rotation test ([#122](https://github.com/anatolykoptev/go-stealth/issues/122)) ([3fec7e5](https://github.com/anatolykoptev/go-stealth/commit/3fec7e545cffc8bcfc1537dc0ac3f7def70284db))
+* **tls:** swap clients on proxy change so SetProxy never races Do ([#120](https://github.com/anatolykoptev/go-stealth/issues/120)) ([5b9db79](https://github.com/anatolykoptev/go-stealth/commit/5b9db790a1a3e02666dd8d0d03cced9515afb9f7))
+
 ## [1.32.4](https://github.com/anatolykoptev/go-stealth/compare/v1.32.3...v1.32.4) (2026-12-07)
 
 
