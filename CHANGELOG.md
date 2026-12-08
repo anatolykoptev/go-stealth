@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.7](https://github.com/anatolykoptev/go-stealth/compare/v1.32.6...v1.32.7) (2026-12-08)
+
+
+### Fixed
+
+* **fingerprint-capture:** return raw JSON untouched and test the dump-dom unwrap at the call site ([#127](https://github.com/anatolykoptev/go-stealth/issues/127)) ([64af53c](https://github.com/anatolykoptev/go-stealth/commit/64af53c8de43ed6a112114ad741823dbf9313432))
+
 ## [1.32.6](https://github.com/anatolykoptev/go-stealth/compare/v1.32.5...v1.32.6) (2026-12-08)
 
 
