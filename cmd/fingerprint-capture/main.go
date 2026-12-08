@@ -335,9 +335,14 @@ func captureWithChrome(bin, endpoint, mode, display string) ([]byte, error) {
 // The opening <pre> tag carries attributes, so it is matched as "<pre" up to
 // the next ">"; the body runs up to the LAST "</pre>" (a JSON string value may
 // itself contain "</pre>"), and the text is HTML-unescaped because Chrome
-// escapes &, <, > and quotes inside the pre text. Output without "<pre" is
-// returned unchanged (already raw JSON).
+// escapes &, <, > and quotes inside the pre text. Input that is already valid
+// JSON is returned before the "<pre" scan because a JSON string value may itself
+// contain "<pre"; other output without "<pre" is returned unchanged.
 func extractDumpDOMBody(b []byte) []byte {
+	trimmed := bytes.TrimSpace(b)
+	if json.Valid(trimmed) {
+		return trimmed
+	}
 	s := string(b)
 	i := strings.Index(s, "<pre")
 	if i < 0 {
