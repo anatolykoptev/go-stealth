@@ -71,21 +71,20 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = bc.Close() })
 
-			stop := make(chan struct{})
-			var rot sync.WaitGroup
-			rot.Add(1)
-			go func() {
-				defer rot.Done()
-				proxies := []string{p2, p1}
-				for i := 0; ; i++ {
-					select {
-					case <-stop:
-						return
-					case <-time.After(5 * time.Millisecond):
-						_ = bc.SetProxy(proxies[i%2])
-					}
-				}
-			}()
+			// Rotation is driven by the count of started requests, not by a
+			// wall clock: a time-based rotator harmonically couples with the
+			// workers' iteration period, and under h2 the shared connection
+			// synchronises the workers, so every request start clusters into
+			// a narrow rotation phase — on a slow runner all of them can land
+			// inside one proxy's windows even though hundreds of rotations
+			// happen (observed: proxy1=25 proxy2=0 tunnels, h2 only). With
+			// rotation every rotateEvery starts, each window holds exactly
+			// rotateEvery starts by construction, the first of which dials a
+			// fresh tunnel through the window's proxy, so both proxies are
+			// exercised regardless of scheduling.
+			const rotateEvery = 5
+			proxies := []string{p2, p1}
+			var starts atomic.Int64
 
 			var wg sync.WaitGroup
 			var ok, bad atomic.Int64
@@ -95,6 +94,14 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					for i := 0; i < 25; i++ {
+						// Exactly one n hits each multiple of rotateEvery, so
+						// exactly one rotation happens per window; the proxy
+						// is a deterministic function of n, alternating per
+						// window. In-flight requests of the other workers keep
+						// running on the client they started with.
+						if n := starts.Add(1); n%rotateEvery == 0 {
+							_ = bc.SetProxy(proxies[(n/rotateEvery+1)%2])
+						}
 						if _, _, code, err := bc.Do("GET", srv.URL, nil, nil); err != nil || code != 200 {
 							bad.Add(1)
 							firstErr.CompareAndSwap(nil, fmt.Sprintf("code=%d err=%v", code, err))
@@ -105,8 +112,6 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 				}()
 			}
 			wg.Wait()
-			close(stop)
-			rot.Wait()
 
 			if n1.Load() == 0 || n2.Load() == 0 {
 				t.Fatalf("traffic did not cross both proxies (proxy1=%d proxy2=%d tunnels): rotation not exercised", n1.Load(), n2.Load())
