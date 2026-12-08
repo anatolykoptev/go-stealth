@@ -26,9 +26,12 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
@@ -318,7 +321,35 @@ func captureWithChrome(bin, endpoint, mode, display string) ([]byte, error) {
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("chrome run: %w (stderr: %s)", err, string(out))
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return nil, fmt.Errorf("chrome run: %w (stderr: %s)", err, string(exitErr.Stderr))
+		}
+		return nil, fmt.Errorf("chrome run: %w", err)
 	}
-	return out, nil
+	return extractDumpDOMBody(out), nil
+}
+
+// extractDumpDOMBody unwraps the HTML document Chrome's --dump-dom prints for
+// a JSON response: <html><head>...</head><body><pre style="...">{...}</pre></body></html>.
+// The opening <pre> tag carries attributes, so it is matched as "<pre" up to
+// the next ">"; the body runs up to the LAST "</pre>" (a JSON string value may
+// itself contain "</pre>"), and the text is HTML-unescaped because Chrome
+// escapes &, <, > and quotes inside the pre text. Output without "<pre" is
+// returned unchanged (already raw JSON).
+func extractDumpDOMBody(b []byte) []byte {
+	s := string(b)
+	i := strings.Index(s, "<pre")
+	if i < 0 {
+		return bytes.TrimSpace(b)
+	}
+	gt := strings.IndexByte(s[i:], '>')
+	if gt < 0 {
+		return bytes.TrimSpace(b)
+	}
+	s = s[i+gt+1:]
+	if j := strings.LastIndex(s, "</pre>"); j >= 0 {
+		s = s[:j]
+	}
+	return bytes.TrimSpace([]byte(html.UnescapeString(s)))
 }
