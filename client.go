@@ -214,10 +214,14 @@ func NewClient(opts ...ClientOption) (*BrowserClient, error) {
 
 // Use appends middlewares to the client's middleware chain.
 // Middlewares execute in the order they are added (first added = outermost).
+// It invalidates the cached handler used by Do; DoWithHeaderOrder snapshots
+// the middlewares per call and does not use that cache. Middleware constructors
+// run under the non-reentrant handlerMu when the chain is built, so a
+// constructor must not call back into the client (Use, Do, ...) — it deadlocks.
 func (bc *BrowserClient) Use(mw ...Middleware) {
 	bc.handlerMu.Lock()
 	bc.middlewares = append(bc.middlewares, mw...)
-	bc.handler = nil // rebuild on next Do()
+	bc.handler = nil // invalidate the cached handler; rebuilt on next Do()
 	bc.handlerMu.Unlock()
 }
 
@@ -258,6 +262,8 @@ func (bc *BrowserClient) Identity() BrowserIdentity {
 }
 
 // buildHandler constructs the handler chain from middlewares + base handler.
+// Middleware constructors run under the non-reentrant handlerMu here, so a
+// constructor must not call back into the client (Use, Do, ...) — it deadlocks.
 func (bc *BrowserClient) buildHandler() Handler {
 	bc.handlerMu.Lock()
 	defer bc.handlerMu.Unlock()
