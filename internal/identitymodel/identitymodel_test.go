@@ -100,7 +100,7 @@ func TestConstraintsAndBacktrackToy(t *testing.T) {
 		if node == "shape" && p["color"] == "blue" {
 			return false
 		}
-		return !(node == "shape" && v == "circle" && p["color"] == "red")
+		return node != "shape" || v != "circle" || p["color"] != "red"
 	}
 	got := map[string]float64{}
 	for _, o := range nw.Distribution(allow) {

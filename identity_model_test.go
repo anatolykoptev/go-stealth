@@ -97,7 +97,8 @@ func TestGenerateIdentity_SameSeedSameIdentity(t *testing.T) {
 	if len(distinct) < 8 {
 		t.Fatalf("only %d distinct identities in 2000 seeds", len(distinct))
 	}
-	if IdentitySeed("account-1") == IdentitySeed("account-2") || IdentitySeed("account-1") != IdentitySeed("account-1") {
+	first, again := IdentitySeed("account-1"), IdentitySeed("account-1")
+	if first == IdentitySeed("account-2") || first != again {
 		t.Fatal("IdentitySeed is not a stable function of the key")
 	}
 }

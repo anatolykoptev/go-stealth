@@ -40,7 +40,9 @@ func TestMiddleware_Chain(t *testing.T) {
 	}
 
 	handler := Chain(mw1, mw2)(base)
-	handler(&Request{Method: "GET", URL: "http://test.com"})
+	if _, err := handler(&Request{Method: "GET", URL: "http://test.com"}); err != nil {
+		t.Fatal(err)
+	}
 
 	expected := []string{"mw1-before", "mw2-before", "handler", "mw2-after", "mw1-after"}
 	if len(order) != len(expected) {
@@ -56,7 +58,9 @@ func TestMiddleware_Chain(t *testing.T) {
 func TestBrowserClient_Use(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
-		w.Write([]byte("ok"))
+		if _, err := w.Write([]byte("ok")); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -129,7 +133,9 @@ func TestRetryMiddleware(t *testing.T) {
 			return
 		}
 		w.WriteHeader(200)
-		w.Write([]byte("success"))
+		if _, err := w.Write([]byte("success")); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -209,7 +215,9 @@ func TestRateLimitMiddleware(t *testing.T) {
 func TestBrowserClient_DoPost_WithMiddleware(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		w.Write(b)
+		if _, err := w.Write(b); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -255,12 +263,16 @@ func TestClientHintsMiddleware_InjectsHeaders(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Sec-Ch-Ua-Platform") == "" {
 			w.WriteHeader(400)
-			w.Write([]byte("missing sec-ch-ua-platform"))
+			if _, err := w.Write([]byte("missing sec-ch-ua-platform")); err != nil {
+				t.Errorf("write response: %v", err)
+			}
 			return
 		}
 		if r.Header.Get("Sec-Ch-Ua-Mobile") == "" {
 			w.WriteHeader(400)
-			w.Write([]byte("missing sec-ch-ua-mobile"))
+			if _, err := w.Write([]byte("missing sec-ch-ua-mobile")); err != nil {
+				t.Errorf("write response: %v", err)
+			}
 			return
 		}
 		w.WriteHeader(200)

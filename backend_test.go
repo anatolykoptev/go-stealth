@@ -10,7 +10,9 @@ import (
 
 func TestStdBackend_Do(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(r.Header.Get("User-Agent")))
+		if _, err := w.Write([]byte(r.Header.Get("User-Agent"))); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -39,7 +41,9 @@ func TestStdBackend_Post(t *testing.T) {
 		}
 		buf := make([]byte, 1024)
 		n, _ := r.Body.Read(buf)
-		w.Write(buf[:n])
+		if _, err := w.Write(buf[:n]); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -63,7 +67,9 @@ func TestStdBackend_Post(t *testing.T) {
 func TestStdBackend_Cookies(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie("session"); err == nil {
-			w.Write([]byte(c.Value))
+			if _, err := w.Write([]byte(c.Value)); err != nil {
+				t.Errorf("write response: %v", err)
+			}
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: "session", Value: "abc123"})
@@ -77,7 +83,9 @@ func TestStdBackend_Cookies(t *testing.T) {
 	}
 
 	// First request sets the cookie
-	client.Do("GET", server.URL, nil, nil)
+	if _, _, _, err := client.Do("GET", server.URL, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	// Second request sends it back
 	body, _, _, _ := client.Do("GET", server.URL, nil, nil)
@@ -95,10 +103,12 @@ func TestStdBackend_Cookies(t *testing.T) {
 func TestStdBackend_NoRedirects(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/target", 302)
+			http.Redirect(w, r, "/target", http.StatusFound)
 			return
 		}
-		w.Write([]byte("reached"))
+		if _, err := w.Write([]byte("reached")); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -120,10 +130,12 @@ func TestStdBackend_NoRedirects(t *testing.T) {
 func TestStdBackend_FollowRedirects(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/target", 302)
+			http.Redirect(w, r, "/target", http.StatusFound)
 			return
 		}
-		w.Write([]byte("reached"))
+		if _, err := w.Write([]byte("reached")); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -185,7 +197,9 @@ func TestCustomBackend(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("custom"))
+		if _, err := w.Write([]byte("custom")); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 

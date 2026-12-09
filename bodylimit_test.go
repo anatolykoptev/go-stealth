@@ -231,7 +231,11 @@ func TestDecodeBody_AtLimitSucceeds(t *testing.T) {
 	_, _ = zw.Write(plain)
 	_ = zw.Close()
 	enc, _ := zstd.NewWriter(nil)
-	defer enc.Close()
+	defer func() {
+		if err := enc.Close(); err != nil {
+			t.Errorf("close zstd encoder: %v", err)
+		}
+	}()
 
 	cases := map[string][]byte{
 		"":        plain,
@@ -307,7 +311,11 @@ func TestMaxBody_AtLimitSucceeds(t *testing.T) {
 	_, _ = zw.Write(noise)
 	_ = zw.Close()
 	zenc, _ := zstd.NewWriter(nil)
-	defer zenc.Close()
+	defer func() {
+		if err := zenc.Close(); err != nil {
+			t.Errorf("close zstd encoder: %v", err)
+		}
+	}()
 	cases := map[string]struct {
 		header map[string]string
 		wire   []byte

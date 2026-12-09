@@ -91,7 +91,7 @@ func startRawH2Server(t *testing.T) (addr string, got <-chan h2Capture) {
 }
 
 func serveRawH2(conn net.Conn, out chan<- h2Capture) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	preface := make([]byte, len(http2.ClientPreface))
 	if _, err := io.ReadFull(conn, preface); err != nil {
 		return
@@ -132,7 +132,11 @@ func rawH2Get(t *testing.T, headers map[string]string, opts ...ClientOption) h2C
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bc.Close()
+	defer func() {
+		if err := bc.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+	}()
 	if _, _, status, err := bc.Do("GET", fmt.Sprintf("https://%s/", addr), headers, nil); err != nil || status != 200 {
 		t.Fatalf("request failed: status=%d err=%v", status, err)
 	}
