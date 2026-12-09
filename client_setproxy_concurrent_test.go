@@ -5,17 +5,56 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// connectGate parks CONNECT requests of a proxy mid-dial: while a release
-// channel is stored, every tunnel waits for it (after signalling arrival)
+// gateRound is one round of a connectGate barrier: an arrival channel paired
+// with its release channel. A CONNECT worker that loaded this round can only
+// ever signal this round's arrival channel, even if the round has since been
+// completed and superseded by the next one.
+type gateRound struct {
+	arrived chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+// open closes the round's release channel exactly once; further calls are
+// no-ops, so it is safe to register in t.Cleanup and still call inline.
+func (r *gateRound) open() {
+	r.once.Do(func() { close(r.release) })
+}
+
+// park signals arrival on the round's own channel (non-blocking) and then
+// waits for the round to open.
+func (r *gateRound) park() {
+	select {
+	case r.arrived <- struct{}{}:
+	default:
+	}
+	<-r.release
+}
+
+// connectGate parks CONNECT requests of a proxy mid-dial: while a round is
+// begun, every tunnel waits for that round (after signalling arrival)
 // before it is counted and answered, so a client dial is provably in flight.
 type connectGate struct {
-	arrived chan struct{}
-	release atomic.Pointer[chan struct{}]
+	round atomic.Pointer[gateRound]
+}
+
+// begin stores and returns a fresh round with an arrival channel buffered
+// for buf workers.
+func (g *connectGate) begin(buf int) *gateRound {
+	r := &gateRound{arrived: make(chan struct{}, buf), release: make(chan struct{})}
+	g.round.Store(r)
+	return r
+}
+
+// end clears the current round; late CONNECTs are no longer parked.
+func (g *connectGate) end() {
+	g.round.Store(nil)
 }
 
 // startConnectProxy runs a minimal HTTP CONNECT proxy and counts tunnels.
@@ -29,7 +68,7 @@ func startConnectProxy(t *testing.T) (url string, tunnels *atomic.Int64) {
 func startGatedConnectProxy(t *testing.T) (url string, tunnels *atomic.Int64, gate *connectGate) {
 	t.Helper()
 	tunnels = &atomic.Int64{}
-	gate = &connectGate{arrived: make(chan struct{}, 64)}
+	gate = &connectGate{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {
 			http.Error(w, "connect only", http.StatusMethodNotAllowed)
@@ -50,12 +89,8 @@ func startGatedConnectProxy(t *testing.T) (url string, tunnels *atomic.Int64, ga
 			_ = up.Close()
 			return
 		}
-		if rel := gate.release.Load(); rel != nil {
-			select {
-			case gate.arrived <- struct{}{}:
-			default:
-			}
-			<-*rel
+		if gr := gate.round.Load(); gr != nil {
+			gr.park()
 		}
 		tunnels.Add(1)
 		_, _ = down.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
@@ -133,18 +168,26 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 			for round := 0; round < rounds; round++ {
 				dialRound := round%2 == 0
 				rel := make(chan struct{}) // parks old-client requests
+				// rr is this round's barrier round. Its release is opened
+				// inline below on success, or by the cleanup on failure, so a
+				// failing round never strands the parked workers. The cleanup
+				// registers after srv.Close and bc.Close, so (LIFO) the
+				// release runs before client and server teardown.
+				var rr *gateRound
 				if dialRound {
 					// Park them mid-dial on the old proxy. Drop idle conns first
 					// so the old client has to dial (h2 would otherwise
 					// multiplex onto the previous round's connection).
 					bc.CloseIdleConnections()
-					oldGate.release.Store(&rel)
+					rr = oldGate.begin(inFlight)
 					open := make(chan struct{})
 					close(open)
 					release.Store(&open) // target handler does not park
 				} else {
+					rr = &gateRound{release: rel}
 					release.Store(&rel) // park them mid-response in the handler
 				}
+				t.Cleanup(rr.open)
 
 				results := make(chan result, inFlight)
 				for i := 0; i < inFlight; i++ {
@@ -157,7 +200,7 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 				// held at the old proxy, or every request inside the handler).
 				if dialRound {
 					select {
-					case <-oldGate.arrived:
+					case <-rr.arrived:
 					case <-time.After(guard):
 						t.Fatalf("round %d: no dial reached the old proxy", round)
 					}
@@ -189,9 +232,9 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 				}
 
 				// Release the parked requests: they must finish on the old client.
-				close(rel)
+				rr.open()
 				if dialRound {
-					oldGate.release.Store(nil)
+					oldGate.end()
 				}
 				for i := 0; i < inFlight; i++ {
 					select {
@@ -221,4 +264,64 @@ func TestLive_SetProxyRotation_DoesNotFailInFlightRequests(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestConnectGate_LateArrivalBelongsToItsOwnRound: a CONNECT worker parks on
+// the round pointer it loaded, so an arrival that is late for its own round
+// can never be consumed by (or contaminate) the next round.
+//
+// Mutation: make begin reuse the previous round's arrived channel — the
+// len(b.arrived) assertion fails because both rounds share one channel.
+func TestConnectGate_LateArrivalBelongsToItsOwnRound(t *testing.T) {
+	gate := &connectGate{}
+	a := gate.begin(1)
+	a.open()
+	b := gate.begin(1)
+	gate.end()
+
+	done := make(chan struct{})
+	go func() {
+		a.park() // loaded earlier, released already: must return at once
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("late park on an opened round did not return")
+	}
+	if got := len(b.arrived); got != 0 {
+		t.Fatalf("late arrival leaked into the next round: len(b.arrived) = %d, want 0", got)
+	}
+	if got := len(a.arrived); got != 1 {
+		t.Fatalf("late arrival missing from its own round: len(a.arrived) = %d, want 1", got)
+	}
+}
+
+// TestConnectGate_OpenIsIdempotentAndReleasesParkedWorkers: open releases a
+// worker parked in park, and calling open again neither panics nor blocks —
+// this is what makes the t.Cleanup(r.open) failure path safe.
+//
+// Mutation: make open a no-op — the parked worker never returns and the test
+// fails on the 5 s guard timeout.
+func TestConnectGate_OpenIsIdempotentAndReleasesParkedWorkers(t *testing.T) {
+	gate := &connectGate{}
+	r := gate.begin(1)
+
+	done := make(chan struct{})
+	go func() {
+		r.park()
+		close(done)
+	}()
+	select {
+	case <-r.arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker never arrived in park")
+	}
+	r.open()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("open did not release the parked worker")
+	}
+	r.open() // must not panic
 }
