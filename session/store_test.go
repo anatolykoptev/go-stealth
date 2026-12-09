@@ -110,8 +110,12 @@ func TestFileStore_List(t *testing.T) {
 
 	s1, _ := New()
 	s2, _ := New()
-	store.Save(s1)
-	store.Save(s2)
+	if err := store.Save(s1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(s2); err != nil {
+		t.Fatal(err)
+	}
 
 	ids, err := store.List()
 	if err != nil {
@@ -138,7 +142,9 @@ func TestFileStore_Delete(t *testing.T) {
 	}
 
 	s, _ := New()
-	store.Save(s)
+	if err := store.Save(s); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := store.Delete(s.ID); err != nil {
 		t.Fatal(err)
@@ -194,7 +200,9 @@ func TestFileStore_PreservesTimestamps(t *testing.T) {
 	s.lastUsed = time.Now()
 	s.mu.Unlock()
 
-	store.Save(s)
+	if err := store.Save(s); err != nil {
+		t.Fatal(err)
+	}
 	loaded, _ := store.Load(s.ID)
 
 	// Age should be preserved (CreatedAt is earlier than lastUsed)

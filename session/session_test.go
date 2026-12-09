@@ -49,7 +49,9 @@ func TestSession_Do(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		w.Write([]byte(ua))
+		if _, err := w.Write([]byte(ua)); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -87,7 +89,9 @@ func TestSession_RequestCount(t *testing.T) {
 	}
 
 	for range 5 {
-		s.Do("GET", server.URL, nil, nil)
+		if _, _, _, err := s.Do("GET", server.URL, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if s.RequestCount() != 5 {
@@ -108,7 +112,9 @@ func TestSession_LastUsed(t *testing.T) {
 
 	before := time.Now()
 	time.Sleep(5 * time.Millisecond)
-	s.Do("GET", server.URL, nil, nil)
+	if _, _, _, err := s.Do("GET", server.URL, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	if s.LastUsed().Before(before) {
 		t.Fatal("LastUsed should be updated after Do()")
@@ -138,7 +144,9 @@ func TestSession_IdleTime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.Do("GET", server.URL, nil, nil)
+	if _, _, _, err := s.Do("GET", server.URL, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(10 * time.Millisecond)
 	if s.IdleTime() < 10*time.Millisecond {
 		t.Fatalf("expected idle >= 10ms, got %v", s.IdleTime())
@@ -147,7 +155,9 @@ func TestSession_IdleTime(t *testing.T) {
 
 func TestSession_ConsistentProfile(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(r.Header.Get("User-Agent")))
+		if _, err := w.Write([]byte(r.Header.Get("User-Agent"))); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	defer server.Close()
 

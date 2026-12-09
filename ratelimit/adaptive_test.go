@@ -26,7 +26,8 @@ func TestLimiter_WithClock(t *testing.T) {
 		WithClock(fc.Now),
 	)
 
-	if !l.Allow("k") || !l.Allow("k") {
+	first, second := l.Allow("k"), l.Allow("k")
+	if !first || !second {
 		t.Fatal("first 2 requests should be allowed")
 	}
 	if l.Allow("k") {

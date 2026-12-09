@@ -199,7 +199,7 @@ func TestDefaultHeaderOrderMatchesBrowser(t *testing.T) {
 		}
 		return -1
 	}
-	if !(idx("accept-encoding") < idx("cookie") && idx("cookie") < idx("upgrade-insecure-requests")) {
+	if idx("accept-encoding") >= idx("cookie") || idx("cookie") >= idx("upgrade-insecure-requests") {
 		t.Errorf("firefox order places cookie wrongly: %v", ff.headerOrder)
 	}
 	ch, err := NewClient(WithProfile(ProfileChrome152), WithoutSSRFGuard())
